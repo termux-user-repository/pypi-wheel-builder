@@ -22,9 +22,9 @@ Only search packages from tur-pypi repository when auto-updating.
 --- a/scripts/bin/build-package-dry-run-simulation.sh
 +++ b/scripts/bin/build-package-dry-run-simulation.sh
 @@ -16,6 +16,16 @@
- tur-on-device
  tur-multilib
  tur-hacking
+ tur-nightly
 +tur-pypi-b
 +tur-pypi-generic
 +tur-pypi-37

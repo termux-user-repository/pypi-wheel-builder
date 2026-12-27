@@ -37,11 +37,16 @@ concurrency:
   # only cancel in-progress when it’s a PR
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions: {}
+
 jobs:
   build:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-26.04
     env:
-      GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     strategy:
       matrix:
         target_arch: [aarch64, arm, i686, x86_64]
@@ -320,17 +325,16 @@ jobs:
         compression-level: 0
 
   upload-and-trigger:
+    permissions:
+      contents: read
     runs-on: ubuntu-26.04
     if: github.event_name != 'pull_request'
     needs: build
-    env:
-      GH_TOKEN: ${{ secrets.GH_TOKEN }}
     steps:
     - name: Clone tur-pypi
       uses: actions/checkout@v6
       with:
         fetch-depth: 1
-        token: ${{ secrets.GH_TOKEN }}
         path: ${{ github.workspace }}
 
     - name: Download wheel artifacts
@@ -340,7 +344,17 @@ jobs:
         path: ./collected-artifacts
         merge-multiple: true
 
+    - name: Generate GitHub App token for tur-pypi-dists
+      id: pypi-dists-app-token
+      uses: actions/create-github-app-token@v2
+      with:
+        app-id: ${{ secrets.TUR_PYPI_DISTS_RELEASE_BOT_APP_ID || '6419106' }}
+        private-key: ${{ secrets.TUR_PYPI_DISTS_RELEASE_BOT_PRIVATE_KEY }}
+        owner: tur-pypi-dists
+
     - name: Upload to GitHub Release
+      env:
+        GH_TOKEN: ${{ steps.pypi-dists-app-token.outputs.token }}
       run: |
         mkdir -p ./output
         for tarball in ./collected-artifacts/wheels-*.tar; do
@@ -348,8 +362,18 @@ jobs:
         done
         python3 ./common-files/upload-wheels-to-dists.py --manifest-out ./collected-artifacts/manifest-all.jsonl
 
+    - name: Generate GitHub App token for termux-user-repository
+      id: tur-app-token
+      uses: actions/create-github-app-token@v2
+      with:
+        app-id: ${{ secrets.TUR_RELEASE_BOT_APP_ID || '6414113' }}
+        private-key: ${{ secrets.TUR_RELEASE_BOT_PRIVATE_KEY }}
+        owner: termux-user-repository
+        repositories: pypi
+        permission-contents: write
+
     - name: Trigger pages generation
       env:
-        GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
+        GH_TOKEN: ${{ steps.tur-app-token.outputs.token }}
       run: |
         python3 ./common-files/dispatch-manifest-to-pages.py ./collected-artifacts/manifest-*.jsonl

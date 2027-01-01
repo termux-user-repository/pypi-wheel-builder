@@ -8,6 +8,8 @@ from pathlib import Path
 
 PAGES_REPO = "termux-user-repository/pypi"
 PAGES_EVENT_TYPE = "from_wheel"
+# GitHub repository_dispatch caps client_payload at 64 KB; stay comfortably below it.
+MAX_PAYLOAD_BYTES = 48 * 1024
 
 
 def run_cmd(args: list[str], *, input_text: str | None = None) -> subprocess.CompletedProcess:
@@ -46,7 +48,7 @@ def load_records(files: list[str]) -> list[dict[str, str]]:
     return rows
 
 
-def dispatch(records: list[dict[str, str]]) -> None:
+def build_payload(records: list[dict[str, str]]) -> str:
     payload = {
         "event_type": PAGES_EVENT_TYPE,
         "client_payload": {
@@ -54,10 +56,30 @@ def dispatch(records: list[dict[str, str]]) -> None:
             "wheels": records,
         },
     }
-    run_cmd(
-        ["gh", "api", f"repos/{PAGES_REPO}/dispatches", "--method", "POST", "--input", "-"],
-        input_text=json.dumps(payload),
-    )
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def chunk_records(records: list[dict[str, str]], max_bytes: int = MAX_PAYLOAD_BYTES) -> list[list[dict[str, str]]]:
+    chunks: list[list[dict[str, str]]] = []
+    current: list[dict[str, str]] = []
+    for row in records:
+        candidate = [*current, row]
+        if current and len(build_payload(candidate).encode("utf-8")) > max_bytes:
+            chunks.append(current)
+            current = [row]
+        else:
+            current = candidate
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def dispatch(records: list[dict[str, str]]) -> None:
+    for chunk in chunk_records(records):
+        run_cmd(
+            ["gh", "api", f"repos/{PAGES_REPO}/dispatches", "--method", "POST", "--input", "-"],
+            input_text=build_payload(chunk),
+        )
 
 
 def main() -> int:

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+from collections import defaultdict
 import hashlib
 import json
 import re
@@ -57,11 +58,11 @@ def parse_wheel_fields(wheel_path: Path) -> tuple[str, str, str]:
     if len(head) < 2:
         raise ValueError(f"Unsupported wheel naming format: {wheel_file}")
 
-    # Wheel format: distribution-version(-build)?-python_tag-abi_tag-platform_tag
-    # Parse from the right to avoid mis-detecting version as build tag.
-    if len(head) >= 3 and re.match(r"^[0-9][0-9A-Za-z_.]*$", head[-1]):
-        name = "-".join(head[:-2])
-        version = head[-2]
+    # Wheel format (PEP 427): distribution-version(-build)?-python_tag-abi_tag-platform_tag
+    # Build tags start with a digit and contain only ASCII letters, digits, and underscores (no dots).
+    if len(head) == 3 and re.match(r"^[0-9][0-9A-Za-z_]*$", head[-1]):
+        name = head[0]
+        version = head[1]
     else:
         name = "-".join(head[:-1])
         version = head[-1]
@@ -190,9 +191,11 @@ def ensure_release_exists(full_repo: str, tag: str) -> None:
     )
 
 
-def upload_wheel(full_repo: str, tag: str, wheel_path: Path) -> None:
+def upload_wheels(full_repo: str, tag: str, wheel_paths: list[Path]) -> None:
     repo_url = f"https://github.com/{full_repo}"
-    run_cmd(["gh", "release", "upload", "--clobber", "-R", repo_url, tag, str(wheel_path)])
+    run_cmd(
+        ["gh", "release", "upload", "--clobber", "-R", repo_url, tag, *(str(p) for p in wheel_paths)]
+    )
 
 
 def parse_args() -> argparse.Namespace:
@@ -212,38 +215,47 @@ def main() -> int:
         print(f"No wheel files found in {WHEEL_DIR}")
         return 0
 
-    records: list[dict[str, str]] = []
+    grouped: dict[tuple[str, str], list[tuple[Path, str, str, str, str]]] = defaultdict(list)
     for wheel in wheels:
         name, version, pyversion = parse_wheel_fields(wheel)
         python_version = py_digits_to_version(pyversion)
         repo_name = f"python{python_version}-{name}"
         full_repo = f"{ORG}/{repo_name}"
         tag = f"v{version}"
+        grouped[(full_repo, tag)].append((wheel, name, version, pyversion, python_version))
 
-        print(f"Processing {wheel} -> repo={full_repo} tag={tag} pyversion={pyversion}")
-        ensure_repo_exists(full_repo)
-        wait_for_repo_ready(full_repo)
+    ensured_repos: set[str] = set()
+    records: list[dict[str, str]] = []
+    for (full_repo, tag), items in grouped.items():
+        wheel_paths = [item[0] for item in items]
+        print(f"Processing {len(wheel_paths)} wheel(s) -> repo={full_repo} tag={tag}")
+        if full_repo not in ensured_repos:
+            ensure_repo_exists(full_repo)
+            wait_for_repo_ready(full_repo)
+            ensured_repos.add(full_repo)
         ensure_tag_exists(full_repo, tag)
         ensure_release_exists(full_repo, tag)
-        upload_wheel(full_repo, tag, wheel)
-        print(f"Uploaded {wheel} to {full_repo}:{tag}")
+        upload_wheels(full_repo, tag, wheel_paths)
 
-        filename = wheel.name
-        records.append(
-            {
-                "package_name": name,
-                "normalized_name": canonicalize_package_name(name),
-                "version": version,
-                "pyversion": pyversion,
-                "python_version": python_version,
-                "repo": full_repo,
-                "tag": tag,
-                "filename": filename,
-                "url": f"https://github.com/{full_repo}/releases/download/{tag}/{filename}",
-                "sha256": wheel_sha256(wheel),
-                "uploaded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            }
-        )
+        uploaded_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        for wheel, name, version, pyversion, python_version in items:
+            print(f"Uploaded {wheel} to {full_repo}:{tag}")
+            filename = wheel.name
+            records.append(
+                {
+                    "package_name": name,
+                    "normalized_name": canonicalize_package_name(name),
+                    "version": version,
+                    "pyversion": pyversion,
+                    "python_version": python_version,
+                    "repo": full_repo,
+                    "tag": tag,
+                    "filename": filename,
+                    "url": f"https://github.com/{full_repo}/releases/download/{tag}/{filename}",
+                    "sha256": wheel_sha256(wheel),
+                    "uploaded_at": uploaded_at,
+                }
+            )
 
     if args.manifest_out:
         out_path = Path(args.manifest_out)

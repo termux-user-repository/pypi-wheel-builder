@@ -8,21 +8,21 @@
 #
 from __future__ import annotations
 
-
 from typing import Iterable
 import argparse
 import logging
-from itertools import chain
-from os.path import abspath, basename, exists, isfile
 import os
-from subprocess import check_call, check_output
+from os.path import abspath, basename, exists, isfile
+import re
+from subprocess import check_call
 
 import auditwheel.repair
 import auditwheel.lddtree
 from auditwheel.patcher import Patchelf
 from auditwheel.repair import repair_wheel
 
-TERMUX_LIB_DIR = "/data/data/com.termux/files/usr/lib"
+TERMUX_PREFIX = os.environ.get("TERMUX_PREFIX", "/data/data/com.termux/files/usr")
+TERMUX_LIB_DIR = os.path.join(TERMUX_PREFIX, "lib")
 
 TERMUX_EXCLUDE_LIBRARIES = [
     # System provided libraries
@@ -32,47 +32,76 @@ TERMUX_EXCLUDE_LIBRARIES = [
     # Termux essentials
     "libandroid-support.so", "libtermux-exec.so", "libiconv.so",
     "libexpat.so.1", "libz.so.1", "liblzma.so.5", "libbz2.so.1.0",
-    "libssl.so.3", "libcrypto.so.3", 
+    "libssl.so.3", "libcrypto.so.3",
     "libcurl.so", "libnghttp2.so", "libnghttp3.so", "libssh2.so",
     # libpython* libraries
     "libpython3.so",
     "libpython3.7m.so.1.0", "libpython3.8.so.1.0", "libpython3.9.so.1.0",
     "libpython3.10.so.1.0", "libpython3.11.so.1.0", "libpython3.12.so.1.0",
-    "libpython3.13.so.1.0",
+    "libpython3.13.so.1.0", "libpython3.14.so.1.0",
     # TODO: Python package dependencies
     # TODO: X related libraries
     "libX11.so", "libX11.so.6", "libXext.so", "libXrender.so", "libICE.so",
-    "libSM.so", "libGL.so", "libxcb.so", 
+    "libSM.so", "libGL.so", "libxcb.so",
 ]
+
+_LIBPYTHON_RE = re.compile(r"^libpython3(\.\d+m?)?\.so(\.\d+)*$")
+
+
+def get_exclude_libraries(extra: list[str]) -> list[str]:
+    excludes = list(TERMUX_EXCLUDE_LIBRARIES)
+    pyver = os.environ.get("TERMUX_PYTHON_VERSION", "").strip()
+    if pyver:
+        for candidate in (f"libpython{pyver}.so.1.0", f"libpython{pyver}m.so.1.0"):
+            if candidate not in excludes:
+                excludes.append(candidate)
+    if os.path.isdir(TERMUX_LIB_DIR):
+        for entry in os.listdir(TERMUX_LIB_DIR):
+            if _LIBPYTHON_RE.match(entry) and entry not in excludes:
+                excludes.append(entry)
+    for item in extra:
+        if item not in excludes:
+            excludes.append(item)
+    return excludes
+
 
 # Hook strip_symbols
 def strip_symbols(libraries: Iterable[str]) -> None:
     # Make sure that we will not strip for Android.
-    os.abort()
+    raise RuntimeError("strip_symbols must not be called when repairing Android wheels")
+
 
 # Hook load_ld_paths
 def load_ld_paths(root: str = "/", prefix: str = "") -> dict[str, list[str]]:
     return {"conf": [TERMUX_LIB_DIR], "env": [], "interp": []}
 
+
 auditwheel.repair.strip_symbols = strip_symbols
 auditwheel.lddtree.load_ld_paths = load_ld_paths
 
+
 class TermuxPatchelf(Patchelf):
     def set_rpath(self, file_name: str, rpath: str) -> None:
-        rpathes = rpath.split(":")
-        # https://github.com/pypa/auditwheel/issues/344
-        # https://github.com/pypa/auditwheel/pull/454
-        for i in range(len(rpathes)):
-            rpath_ = rpathes[i]
+        rpathes: list[str] = []
+        for rpath_ in rpath.split(":"):
+            if not rpath_:
+                continue
+            # https://github.com/pypa/auditwheel/issues/344
+            # https://github.com/pypa/auditwheel/pull/454
             if not rpath_.startswith("/") and not rpath_.startswith("$ORIGIN"):
-                rpathes[i] = os.path.join("$ORIGIN", os.path.relpath(rpath_, os.path.dirname(file_name)))
+                rpath_ = os.path.join("$ORIGIN", os.path.relpath(rpath_, os.path.dirname(file_name)))
+            if rpath_ not in rpathes:
+                rpathes.append(rpath_)
         # No matter what, add TERMUX_LIB_DIR
-        rpathes.append(TERMUX_LIB_DIR)
+        if TERMUX_LIB_DIR not in rpathes:
+            rpathes.append(TERMUX_LIB_DIR)
         rpath = ":".join(rpathes)
         check_call(["patchelf", "--remove-rpath", file_name])
         check_call(["patchelf", "--set-rpath", rpath, file_name])
 
+
 logger = logging.getLogger(__name__)
+
 
 def configure_parser(p):
     p.add_argument(
@@ -132,7 +161,7 @@ def execute(args, p):
             out_dir=args.WHEEL_DIR,
             update_tags=args.UPDATE_TAGS,
             patcher=patcher,
-            exclude=args.EXCLUDE + TERMUX_EXCLUDE_LIBRARIES,
+            exclude=get_exclude_libraries(args.EXCLUDE),
             strip=False,
         )
 

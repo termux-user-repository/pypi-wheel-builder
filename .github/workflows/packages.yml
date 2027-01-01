@@ -58,18 +58,10 @@ jobs:
       with:
         fetch-depth: 1000
         path: ${{ github.workspace }}
-    - name: Clone tur
-      uses: actions/checkout@v6
-      with:
-        repository: termux-user-repository/tur
-        fetch-depth: 1
-        path: ${{ github.workspace }}/tur-repo
 
     - name: Merge repos
       run: |
-        cp -rn ./tur-repo/* ./
-        rm -rf ./tur-repo
-        ./setup-environment.sh
+        ./setup-tur-pypi.sh
 
     - name: Gather build summary
       id: build-info

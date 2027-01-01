@@ -1,18 +1,25 @@
-# These files are from termux/termux-packages
-/termux-packages/
-/disabled-packages/
-/ndk-patches/
-/packages/
-/root-packages/
-/scripts/
-/x11-packages/
-/tur/
-/CODEOWNERS
-/CONTRIBUTING.md
-/build-all.sh
-/build-package.sh
-/build-package.sh.orig
-/clean.sh
+# Ignore everything except these files
+*
+!.github
+!.github/**
+.github/actions/zram
+.github/actions/zram/**
+!.gitattributes
+!.gitignore
+!README.md
+!repo.json
+!setup-tur-pypi.sh
+!tur-pypi-*
+!tur-pypi-*/**
+!common-files
+!common-files/audit-and-repair-wheel.py
+!common-files/audit-and-update-record-for-wheel.py
+!common-files/big-pkgs-tur-pypi.list
+!common-files/dispatch-manifest-to-pages.py
+!common-files/tur_build_wheel.sh
+!common-files/upload-wheels-to-dists.py
+!common-files/building-system-patches
+!common-files/building-system-patches/07*.patch
 
 # Vim
 [._]*.s[a-w][a-z]
@@ -21,25 +28,6 @@
 Session.vim
 .netrwhist
 *~
-
-# Vagrant
-scripts/*.log
-scripts/.vagrant/
-
-# Built *.deb files.
-/debs/
-/output/
-
-# Preinstalled build tools.
-/build-tools/
-
-# Predownloaded packages sources.
-/packages/*/cache
-/root-packages/*/cache
-/x11-packages/*/cache
-
-# VSCode
-.vscode
 
 # Python
 __pycache__/

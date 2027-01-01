@@ -50,17 +50,8 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Clone tur
-        uses: actions/checkout@v6
-        with:
-          repository: termux-user-repository/tur
-          fetch-depth: 1
-          path: ${{ github.workspace }}/tur-repo
       - name: Merge repos
-        run: |
-          cp -rn ./tur-repo/* ./
-          rm -rf ./tur-repo
-          ./setup-environment.sh
+        run: ./setup-tur-pypi.sh
       - name: Gather build summary
         run: |
           BASE_REF="${{ github.event.pull_request.base.ref }}"
@@ -132,18 +123,8 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Clone tur
-        uses: actions/checkout@v6
-        with:
-          repository: termux-user-repository/tur
-          fetch-depth: 1
-          path: ${{ github.workspace }}/tur-repo
-
       - name: Merge repos
-        run: |
-          cp -rn ./tur-repo/* ./
-          rm -rf ./tur-repo
-          ./setup-environment.sh
+        run: ./setup-tur-pypi.sh
 
       - name: Process package updates
         env:

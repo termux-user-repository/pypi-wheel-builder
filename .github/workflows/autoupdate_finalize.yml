@@ -9,10 +9,6 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: autoupdate-finalize
-  cancel-in-progress: false
-
 jobs:
   finalize:
     if: >-
@@ -21,6 +17,9 @@ jobs:
       github.event.workflow_run.head_repository.full_name == 'termux-user-repository/pypi-wheel-builder' &&
       startsWith(github.event.workflow_run.head_branch, 'autoupdate/') &&
       (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')
+    concurrency:
+      group: autoupdate-finalize-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
     permissions:
       contents: read
       issues: write
@@ -134,6 +133,7 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
 
       - name: Verify diff and push to main
+        id: promote
         if: steps.inspect.outputs.action == 'promote'
         env:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -165,21 +165,42 @@ jobs:
             esac
           done <<< "${changed_files}"
 
+          orig_msg="$(git log -1 --format=%B "${HEAD_SHA}")"
+
           # Cherry-pick onto latest main and record the verified staging run URL
           # so main can reuse its 4-arch wheel artifacts without rebuilding.
-          git fetch origin main
-          git checkout -B main origin/main
-          if ! git cherry-pick --no-commit "${HEAD_SHA}"; then
-            echo "::warning::Cherry-pick conflict for ${HEAD_BRANCH} onto main, skipping promotion."
-            git cherry-pick --abort 2>/dev/null || true
-            exit 0
+          pushed=false
+          for attempt in 1 2 3 4 5 6; do
+            git fetch origin main
+            git checkout -B main origin/main
+            if ! git cherry-pick --no-commit "${HEAD_SHA}"; then
+              echo "::warning::Cherry-pick conflict for ${HEAD_BRANCH} onto main, skipping promotion."
+              git cherry-pick --abort 2>/dev/null || true
+              git reset --hard origin/main
+              exit 0
+            fi
+            if git diff --cached --quiet; then
+              echo "Changes from ${HEAD_BRANCH} are already present on main, skipping promotion."
+              exit 0
+            fi
+            git commit -m "${orig_msg}" -m "Built-By: ${RUN_URL}"
+            if git push origin HEAD:refs/heads/main; then
+              pushed=true
+              break
+            fi
+            echo "Push to main failed (attempt ${attempt}/6), retrying..."
+            sleep "$((attempt * 2 + RANDOM % 4))"
+          done
+
+          if [[ "${pushed}" != "true" ]]; then
+            echo "::error::Failed to push promoted commit for ${HEAD_BRANCH} to main after 6 attempts."
+            exit 1
           fi
-          orig_msg="$(git log -1 --format=%B "${HEAD_SHA}")"
-          git commit -m "${orig_msg}" -m "Built-By: ${RUN_URL}"
-          git push origin HEAD:refs/heads/main
 
       - name: Delete autoupdate branch
-        if: always() && (steps.inspect.outputs.action == 'promote' || steps.inspect.outputs.action == 'cleanup')
+        if: >-
+          steps.inspect.outputs.action == 'cleanup' ||
+          (steps.inspect.outputs.action == 'promote' && steps.promote.outcome == 'success')
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}

@@ -1,0 +1,11 @@
+--- a/src/python/grpcio/commands.py
++++ b/src/python/grpcio/commands.py
+@@ -314,7 +314,7 @@
+             c_specific_args = {"-std=c11"}
+ 
+             args_to_remove = set()
+-            if src.endswith(".c"):
++            if src.endswith((".c", ".S", ".s")):
+                 # Remove cpp-specific args when compiling c.
+                 args_to_remove = cpp_specific_args
+             elif src.endswith((".cc", ".cpp")):

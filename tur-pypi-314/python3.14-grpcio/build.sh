@@ -3,8 +3,8 @@ TERMUX_PKG_DESCRIPTION="High performance, open source, general RPC framework tha
 TERMUX_PKG_LICENSE="Apache-2.0"
 TERMUX_PKG_MAINTAINER="@termux-user-repository"
 TERMUX_PKG_SRCURL=git+https://github.com/grpc/grpc
-TERMUX_PKG_VERSION="1.84.1"
-TERMUX_PKG_DEPENDS="ca-certificates, libc++, openssl, python, python-pip, zlib"
+TERMUX_PKG_VERSION="1.86.1"
+TERMUX_PKG_DEPENDS="ca-certificates, libc++, python, python-pip, zlib"
 TERMUX_PKG_PYTHON_COMMON_BUILD_DEPS="wheel, setuptools, 'Cython>=3.0.0'"
 TERMUX_PKG_BUILD_IN_SRC=true
 TERMUX_PKG_AUTO_UPDATE=true
@@ -22,7 +22,6 @@ source $TERMUX_SCRIPTDIR/common-files/tur_build_wheel.sh
 termux_step_pre_configure() {
 	rm CMakeLists.txt Makefile Rakefile
 
-	export GRPC_PYTHON_BUILD_SYSTEM_OPENSSL=1
 	export GRPC_PYTHON_BUILD_SYSTEM_ZLIB=1
 	export GRPC_PYTHON_BUILD_WITH_CYTHON=1
 

@@ -2,7 +2,7 @@ TERMUX_PKG_HOMEPAGE=https://numpy.org/
 TERMUX_PKG_DESCRIPTION="The fundamental package for scientific computing with Python"
 TERMUX_PKG_LICENSE="BSD 3-Clause"
 TERMUX_PKG_MAINTAINER="@termux-user-repository"
-TERMUX_PKG_VERSION="2.5.0"
+TERMUX_PKG_VERSION="2.5.1"
 TERMUX_PKG_SRCURL=git+https://github.com/numpy/numpy
 TERMUX_PKG_DEPENDS="libc++, libopenblas, python"
 TERMUX_PKG_PYTHON_COMMON_BUILD_DEPS="wheel, 'Cython>=3.0.6', 'meson-python>=0.18.0', build"
@@ -20,7 +20,7 @@ bin/
 
 TERMUX_PYTHON_VERSION=3.14
 TERMUX_PYTHON_HOME=$TERMUX_PREFIX/lib/python${TERMUX_PYTHON_VERSION}
-TERMUX_PYTHON_CROSSENV_PREFIX=$TERMUX_PKG_BUILDDIR/python${TERMUX_PYTHON_VERSION/./}-crossenv-prefix-$TERMUX_ARCH
+TERMUX_PYTHON_CROSSENV_PREFIX=$TERMUX_PKG_TMPDIR/python${TERMUX_PYTHON_VERSION/./}-crossenv-prefix-$TERMUX_ARCH
 TERMUX_PYTHON_CROSSENV_BUILDHOME=$TERMUX_PYTHON_CROSSENV_PREFIX/build/lib/python${TERMUX_PYTHON_VERSION}
 TUR_AUTO_AUDIT_WHEEL=true
 TUR_AUTO_BUILD_WHEEL=false
@@ -71,8 +71,19 @@ termux_step_configure() {
 }
 
 termux_step_make() {
+	local native_file="$TERMUX_PKG_TMPDIR/native-file.txt"
+	printf '[properties]\nneeds_exe_wrapper = false\n' > "$native_file"
+
+	rm -rf "$TERMUX_PKG_BUILDDIR"
+
 	pushd $TERMUX_PKG_SRCDIR
-	python -m build -w -n -x --config-setting builddir=$TERMUX_PKG_BUILDDIR .
+	python -m build -w -n -x \
+		--config-setting builddir=$TERMUX_PKG_BUILDDIR \
+		--config-setting=setup-args="--native-file=$native_file" \
+		--config-setting=setup-args="--cross-file=$TERMUX_MESON_CROSSFILE" \
+		--config-setting=setup-args="--cross-file=$TERMUX_MESON_WHEEL_CROSSFILE" \
+		--config-setting=setup-args="--prefix=$TERMUX_PREFIX" \
+		--config-setting=setup-args="--libdir=lib" .
 	popd
 }
 

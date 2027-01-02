@@ -2,7 +2,7 @@ TERMUX_PKG_HOMEPAGE=https://github.com/scikit-build/ninja-python-distributions
 TERMUX_PKG_DESCRIPTION="A small build system with a focus on speed (Python Wheel Distribution)"
 TERMUX_PKG_LICENSE="Apache-2.0"
 TERMUX_PKG_MAINTAINER="@termux-user-repository"
-TERMUX_PKG_VERSION="1.13.0"
+TERMUX_PKG_VERSION="1.13.2"
 TERMUX_PKG_SRCURL=git+https://github.com/scikit-build/ninja-python-distributions
 TERMUX_PKG_GIT_BRANCH="$TERMUX_PKG_VERSION"
 TERMUX_PKG_DEPENDS="libc++, python, python-pip"
@@ -36,7 +36,7 @@ termux_step_configure() {
 termux_step_make_install() {
 	termux_setup_cmake
 
-	export SETUPTOOLS_SCM_PRETEND_VERSION="1.13.0"
+	export SETUPTOOLS_SCM_PRETEND_VERSION="$TERMUX_PKG_VERSION"
 	export CMAKE_ARGS="
 -DUSE_PREBUILT_NINJA_BINARY:BOOL=ON
 -DPREBUILT_NINJA_PATH=$TERMUX_PKG_SRCDIR/ninja-upstream/ninja

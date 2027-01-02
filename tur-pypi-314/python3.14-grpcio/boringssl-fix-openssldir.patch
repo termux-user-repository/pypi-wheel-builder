@@ -1,0 +1,11 @@
+--- a/third_party/boringssl-with-bazel/crypto/x509/x509_def.cc
++++ b/third_party/boringssl-with-bazel/crypto/x509/x509_def.cc
+@@ -19,7 +19,7 @@
+ #if defined(OPENSSL_FUCHSIA)
+ #define OPENSSLDIR "/config/ssl"
+ #else
+-#define OPENSSLDIR "/etc/ssl"
++#define OPENSSLDIR "@TERMUX_PREFIX@/etc/tls"
+ #endif
+ 
+ #define X509_CERT_AREA OPENSSLDIR

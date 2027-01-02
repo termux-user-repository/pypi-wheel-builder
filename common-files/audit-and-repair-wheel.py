@@ -18,6 +18,7 @@ from subprocess import check_call
 
 import auditwheel.repair
 import auditwheel.lddtree
+import auditwheel.wheel_abi
 from auditwheel.patcher import Patchelf
 from auditwheel.repair import repair_wheel
 
@@ -32,7 +33,6 @@ TERMUX_EXCLUDE_LIBRARIES = [
     # Termux essentials
     "libandroid-support.so", "libtermux-exec.so", "libiconv.so",
     "libexpat.so.1", "libz.so.1", "liblzma.so.5", "libbz2.so.1.0",
-    "libssl.so.3", "libcrypto.so.3",
     "libcurl.so", "libnghttp2.so", "libnghttp3.so", "libssh2.so",
     # libpython* libraries
     "libpython3.so",
@@ -46,6 +46,7 @@ TERMUX_EXCLUDE_LIBRARIES = [
 ]
 
 _LIBPYTHON_RE = re.compile(r"^libpython3(\.\d+m?)?\.so(\.\d+)*$")
+_ACTIVE_EXCLUDES: set[str] = set()
 
 
 def get_exclude_libraries(extra: list[str]) -> list[str]:
@@ -76,8 +77,47 @@ def load_ld_paths(root: str = "/", prefix: str = "") -> dict[str, list[str]]:
     return {"conf": [TERMUX_LIB_DIR], "env": [], "interp": []}
 
 
+# Hook lddtree so excluded system/Termux libraries do not drag in their own
+# transitive dependencies (e.g. libcurl.so pulling in libssl/libcrypto).
+_orig_lddtree = auditwheel.lddtree.lddtree
+
+
+def _pruned_lddtree(
+    path: str,
+    root: str = "/",
+    prefix: str = "",
+    ldpaths: dict[str, list[str]] | None = None,
+    display: str | None = None,
+    _first: bool = True,
+    _all_libs: dict | None = None,
+) -> dict:
+    if _all_libs is None:
+        _all_libs = {}
+    if not _first and basename(display or path) in _ACTIVE_EXCLUDES:
+        return {
+            "interp": None,
+            "path": path if display is None else display,
+            "realpath": path,
+            "needed": [],
+            "rpath": [],
+            "runpath": [],
+            "libs": _all_libs,
+        }
+    return _orig_lddtree(
+        path,
+        root=root,
+        prefix=prefix,
+        ldpaths=ldpaths,
+        display=display,
+        _first=_first,
+        _all_libs=_all_libs,
+    )
+
+
 auditwheel.repair.strip_symbols = strip_symbols
 auditwheel.lddtree.load_ld_paths = load_ld_paths
+auditwheel.lddtree.lddtree = _pruned_lddtree
+auditwheel.wheel_abi.lddtree = _pruned_lddtree
 
 
 class TermuxPatchelf(Patchelf):
@@ -144,6 +184,12 @@ def configure_parser(p):
 
 
 def execute(args, p):
+    excludes = get_exclude_libraries(args.EXCLUDE)
+    _ACTIVE_EXCLUDES.clear()
+    _ACTIVE_EXCLUDES.update(excludes)
+    if hasattr(auditwheel.wheel_abi.get_wheel_elfdata, "cache_clear"):
+        auditwheel.wheel_abi.get_wheel_elfdata.cache_clear()
+
     for wheel_file in args.WHEEL_FILE:
         if not isfile(wheel_file):
             p.error("cannot access %s. No such file" % wheel_file)
@@ -161,7 +207,7 @@ def execute(args, p):
             out_dir=args.WHEEL_DIR,
             update_tags=args.UPDATE_TAGS,
             patcher=patcher,
-            exclude=get_exclude_libraries(args.EXCLUDE),
+            exclude=excludes,
             strip=False,
         )
 
